@@ -1,0 +1,45 @@
+name: Try on x86-64
+on:
+  push:
+    branches: [try-on-x86]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { branch: linux-copy-keeps-gaps, package: rf-linux, disks: "ext4 xfs btrfs exfat" }
+          - { branch: linux-shared-copies, package: rf-linux, disks: "ext4 xfs btrfs" }
+          - { branch: linux-trash-keeps-dates, package: rf-core, disks: "ext4" }
+    name: ${{ matrix.branch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: gelenmedya/rustyfiles
+          path: main
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.branch }}
+          path: src
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test on each file system
+        run: |
+          uname -rm; cd src; git log -1 --format='%h %s'
+          cargo test --locked -p ${{ matrix.package }} --lib --no-run
+          sudo apt-get install -y -qq exfatprogs xfsprogs btrfs-progs >/dev/null
+          bad=0
+          for fs in ${{ matrix.disks }}; do
+            truncate -s 2G /tmp/$fs.img; mkfs.$fs /tmp/$fs.img >/dev/null 2>&1
+            mkdir /tmp/$fs; sudo modprobe $fs 2>/dev/null
+            opt=loop; [ $fs = exfat ] && opt=loop,uid=$(id -u)
+            sudo mount -t $fs -o $opt /tmp/$fs.img /tmp/$fs || { echo "== $fs: cannot be mounted here"; continue; }
+            [ $fs = exfat ] || sudo chown $(id -u) /tmp/$fs
+            filter=; [ $fs = exfat ] && filter="disk_image"
+            echo "== $fs"; TMPDIR=/tmp/$fs cargo test --locked -p ${{ matrix.package }} --lib $filter 2>&1 | tee /tmp/out.txt | grep -E "FAILED|panicked|test result|disk_image|other_changes|original_changes|keeps_its_dates|cannot_cross" || true
+            grep -q "test result: ok" /tmp/out.txt || bad=1
+          done
+          exit $bad
