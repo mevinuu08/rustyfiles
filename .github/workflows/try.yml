@@ -12,23 +12,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { branch: linux-copy-keeps-gaps, package: rf-linux, disks: "ext4 xfs btrfs exfat" }
-          - { branch: linux-shared-copies, package: rf-linux, disks: "ext4 xfs btrfs" }
-          - { branch: linux-trash-keeps-dates, package: rf-core, disks: "ext4" }
-    name: ${{ matrix.branch }}
+          - { branch: main, owner: gelenmedya, package: rf-linux, disks: "ext4 xfs btrfs exfat" }
+          - { branch: main, owner: gelenmedya, package: rf-core, disks: "ext4" }
+          - { branch: linux-shared-copies, owner: mevinuu08, package: rf-linux, disks: "ext4 xfs btrfs exfat" }
+    name: ${{ matrix.branch }} ${{ matrix.package }}
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: gelenmedya/rustyfiles
           path: main
       - uses: actions/checkout@v4
         with:
+          repository: ${{ matrix.owner }}/rustyfiles
           ref: ${{ matrix.branch }}
           path: src
       - uses: dtolnay/rust-toolchain@stable
       - name: Test on each file system
         run: |
           uname -rm; cd src; git log -1 --format='%h %s'
+          [ ${{ matrix.owner }} = mevinuu08 ] || git apply ../main/extra.patch
           cargo test --locked -p ${{ matrix.package }} --lib --no-run
           sudo apt-get install -y -qq exfatprogs xfsprogs btrfs-progs >/dev/null
           bad=0
@@ -39,7 +40,7 @@ jobs:
             sudo mount -t $fs -o $opt /tmp/$fs.img /tmp/$fs || { echo "== $fs: cannot be mounted here"; continue; }
             [ $fs = exfat ] || sudo chown $(id -u) /tmp/$fs
             filter=; [ $fs = exfat ] && filter="disk_image"
-            echo "== $fs"; TMPDIR=/tmp/$fs cargo test --locked -p ${{ matrix.package }} --lib $filter 2>&1 | tee /tmp/out.txt | grep -E "FAILED|panicked|test result|disk_image|other_changes|original_changes|keeps_its_dates|cannot_cross" || true
+            echo "== $fs"; NO_GAPS=$([ $fs = exfat ] && echo 1) TMPDIR=/tmp/$fs cargo test --locked -p ${{ matrix.package }} --lib $filter 2>&1 | tee /tmp/out.txt | grep -E "FAILED|panicked|test result|disk_image|other_changes|original_changes|keeps_its_dates|cannot_cross|extra_|quick_|failed_or" || true
             grep -q "test result: ok" /tmp/out.txt || bad=1
           done
           exit $bad

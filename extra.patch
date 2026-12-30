@@ -1,0 +1,51 @@
+diff --git a/crates/rf-linux/src/ops.rs b/crates/rf-linux/src/ops.rs
+index e83df01eb..6cc038199 100644
+--- a/crates/rf-linux/src/ops.rs
++++ b/crates/rf-linux/src/ops.rs
+@@ -957,6 +957,46 @@ mod tests {
+         let _ = std::fs::remove_dir_all(&d);
+     }
+ 
++    #[test]
++    fn extra_a_disk_image_with_gaps_passes_every_check() {
++        for verify in [Verify::Quick, Verify::Full] {
++            for moved in [false, true] {
++                let d = scratch("gaps-verify");
++                std::fs::create_dir_all(d.join("vm")).unwrap();
++                std::fs::create_dir_all(d.join("out/vm")).unwrap();
++                let data = file_with_gaps(&d.join("vm/disk.img"));
++                let mut t = tracker();
++                t.set_verify(verify);
++                let how = if moved { Transfer::Move } else { Transfer::Copy };
++                assert!(transfer(how, &[d.join("vm")], &d.join("out"), &t).unwrap(), "{verify:?} {moved}");
++                assert!(std::fs::read(d.join("out/vm/disk.img")).unwrap() == data);
++                assert_eq!(d.join("vm/disk.img").exists(), !moved);
++                assert!(space_taken(&d.join("out/vm/disk.img")) < 8 << 20 || std::env::var("NO_GAPS").is_ok_and(|v| v == "1"));
++                let _ = std::fs::remove_dir_all(&d);
++            }
++        }
++    }
++
++    #[test]
++    fn extra_full_finds_a_byte_written_into_a_gap() {
++        use std::os::unix::fs::FileExt;
++        let d = scratch("gaps-damage");
++        std::fs::create_dir_all(d.join("vm")).unwrap();
++        std::fs::create_dir_all(d.join("out/vm")).unwrap();
++        file_with_gaps(&d.join("vm/disk.img"));
++        let part = d.join("out/vm/.disk.img.rf-part");
++        let mut t = tracker();
++        t.on_progress = Box::new(move |_, _, name| {
++            if name.as_deref() == Some(crate::fastcopy::VERIFYING) {
++                std::fs::File::options().write(true).open(&part).unwrap().write_all_at(&[8], 50 << 20).unwrap();
++            }
++        });
++        t.set_verify(Verify::Full);
++        assert!(transfer(Transfer::Move, &[d.join("vm")], &d.join("out"), &t).is_err());
++        assert!(d.join("vm/disk.img").exists() && !d.join("out/vm/disk.img").exists());
++        let _ = std::fs::remove_dir_all(&d);
++    }
++
+     #[test]
+     fn an_empty_disk_image_keeps_its_length() {
+         let d = scratch("gaps-only");
