@@ -12,9 +12,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { branch: main, owner: gelenmedya, package: rf-linux, disks: "ext4 xfs btrfs exfat" }
-          - { branch: main, owner: gelenmedya, package: rf-core, disks: "ext4" }
-          - { branch: linux-shared-copies, owner: mevinuu08, package: rf-linux, disks: "ext4 xfs btrfs exfat" }
+          - { branch: linux-odd-names, owner: mevinuu08, package: rf-linux, disks: "ext4 xfs btrfs" }
+          - { branch: linux-odd-names, owner: mevinuu08, package: rf-core, disks: "ext4" }
+          - { branch: linux-open-with-no-ending, owner: mevinuu08, package: rf-linux, disks: "ext4" }
     name: ${{ matrix.branch }} ${{ matrix.package }}
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +40,7 @@ jobs:
             sudo mount -t $fs -o $opt /tmp/$fs.img /tmp/$fs || { echo "== $fs: cannot be mounted here"; continue; }
             [ $fs = exfat ] || sudo chown $(id -u) /tmp/$fs
             filter=; [ $fs = exfat ] && filter="disk_image"
-            echo "== $fs"; NO_GAPS=$([ $fs = exfat ] && echo 1) TMPDIR=/tmp/$fs cargo test --locked -p ${{ matrix.package }} --lib $filter 2>&1 | tee /tmp/out.txt | grep -E "FAILED|panicked|test result|disk_image|other_changes|original_changes|keeps_its_dates|cannot_cross|extra_|quick_|failed_or" || true
+            echo "== $fs"; NO_GAPS=$([ $fs = exfat ] && echo 1) TMPDIR=/tmp/$fs cargo test --locked -p ${{ matrix.package }} --lib $filter 2>&1 | tee /tmp/out.txt | grep -E "FAILED|panicked|test result|disk_image|names_are_not_text|name_is_not_text|without_an_extension|other_changes|original_changes|keeps_its_dates|cannot_cross|extra_|quick_|failed_or" || true
             grep -q "test result: ok" /tmp/out.txt || bad=1
           done
           exit $bad
